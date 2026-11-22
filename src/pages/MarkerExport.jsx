@@ -3,6 +3,7 @@ import {
   Container,
   Paper,
   TextInput,
+  MultiSelect,
   FileInput,
   Button,
   Group,
@@ -13,12 +14,21 @@ import {
 } from '@mantine/core';
 import { IconAlertCircle, IconCheck, IconUpload } from '@tabler/icons-react';
 import JSZip from 'jszip';
-import { processCSV } from '../utils/csvProcessor';
+import {
+  deriveEpisodeFromFilename,
+  detectStageBuilderCSV,
+  extractStageBuilderCharacters,
+  processCSV,
+  processStageBuilderCSV,
+} from '../utils/csvProcessor';
 
 export function MarkerExport() {
   const [file, setFile] = useState(null);
   const [actorName, setActorName] = useState('');
   const [characters, setCharacters] = useState('');
+  const [characterOptions, setCharacterOptions] = useState([]);
+  const [selectedCharacters, setSelectedCharacters] = useState([]);
+  const [stageBuilderFormat, setStageBuilderFormat] = useState(null);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState({ type: null, message: '' });
 
@@ -30,7 +40,18 @@ export function MarkerExport() {
       return;
     }
 
-    if (!actorName.trim()) {
+    let csvContent;
+    let detectedFormat;
+    try {
+      csvContent = await file.text();
+      detectedFormat = detectStageBuilderCSV(csvContent);
+      setStageBuilderFormat(detectedFormat);
+    } catch (err) {
+      setStatus({ type: 'error', message: `Error: ${err.message}` });
+      return;
+    }
+
+    if (!detectedFormat && !actorName.trim()) {
       setStatus({ type: 'error', message: 'Please enter an actor name' });
       return;
     }
@@ -39,13 +60,20 @@ export function MarkerExport() {
     setStatus({ type: null, message: '' });
 
     try {
-      const csvContent = await file.text();
-      const characterFilter = characters
-        .split(',')
-        .map((c) => c.trim())
-        .filter((c) => c.length > 0);
+      const characterFilter = detectedFormat
+        ? selectedCharacters
+        : characters
+            .split(',')
+            .map((c) => c.trim())
+            .filter((c) => c.length > 0);
 
-      const episodes = processCSV(csvContent, actorName, characterFilter);
+      const episodes = detectedFormat
+        ? processStageBuilderCSV(
+            csvContent,
+            characterFilter,
+            deriveEpisodeFromFilename(file.name)
+          )
+        : processCSV(csvContent, actorName, characterFilter);
 
       if (episodes.size === 0) {
         setStatus({
@@ -56,38 +84,37 @@ export function MarkerExport() {
         return;
       }
 
-      // Calculate stats
-      let total = 0;
-      for (const [, data] of episodes.entries()) {
-        total += data.markers.length;
-      }
-
-      const stats = new Map();
-      let cumulative = 0;
-      for (const [ep, data] of episodes.entries()) {
-        cumulative += data.markers.length;
-        stats.set(ep, {
-          markerCount: data.markers.length,
-          cumulative,
-          percentage: ((cumulative / total) * 100).toFixed(2),
-        });
-      }
-
       // Create ZIP file
       const zip = new JSZip();
 
-      // Get base filename without extension
       const baseName = file.name.replace(/\.csv$/i, '');
 
-      // Add stats file with base filename
-      const statsHeader = `Episode,Marker Count,Cumulative Count,Percentage Done (${total})`;
-      const statsLines = [statsHeader];
-      for (const [ep, stat] of stats.entries()) {
-        statsLines.push(
-          `${ep},${stat.markerCount},${stat.cumulative},${stat.percentage}`
-        );
+      if (!detectedFormat) {
+        let total = 0;
+        for (const [, data] of episodes.entries()) {
+          total += data.markers.length;
+        }
+
+        const stats = new Map();
+        let cumulative = 0;
+        for (const [ep, data] of episodes.entries()) {
+          cumulative += data.markers.length;
+          stats.set(ep, {
+            markerCount: data.markers.length,
+            cumulative,
+            percentage: ((cumulative / total) * 100).toFixed(2),
+          });
+        }
+
+        const statsHeader = `Episode,Marker Count,Cumulative Count,Percentage Done (${total})`;
+        const statsLines = [statsHeader];
+        for (const [ep, stat] of stats.entries()) {
+          statsLines.push(
+            `${ep},${stat.markerCount},${stat.cumulative},${stat.percentage}`
+          );
+        }
+        zip.file(`${baseName}-stats.csv`, statsLines.join('\n') + '\n');
       }
-      zip.file(`${baseName}-stats.csv`, statsLines.join('\n') + '\n');
 
       // Add marker CSV files for each episode
       for (const [ep, data] of episodes.entries()) {
@@ -103,7 +130,10 @@ export function MarkerExport() {
       a.href = url;
 
       // Generate zip filename from CSV name and actor filter
-      const zipFileName = `${baseName}_${actorName.replace(/\s+/g, '_')}_markers.zip`;
+      const filterName = detectedFormat
+        ? (selectedCharacters.join('_') || 'all_characters')
+        : actorName;
+      const zipFileName = `${baseName}_${filterName.replace(/\s+/g, '_')}_markers.zip`;
       a.download = zipFileName;
 
       document.body.appendChild(a);
@@ -118,6 +148,9 @@ export function MarkerExport() {
       setFile(null);
       setActorName('');
       setCharacters('');
+      setSelectedCharacters([]);
+      setCharacterOptions([]);
+      setStageBuilderFormat(null);
     } catch (err) {
       console.error(err);
       setStatus({ type: 'error', message: `Error: ${err.message}` });
@@ -130,7 +163,33 @@ export function MarkerExport() {
     setFile(null);
     setActorName('');
     setCharacters('');
+    setSelectedCharacters([]);
+    setCharacterOptions([]);
+    setStageBuilderFormat(null);
     setStatus({ type: null, message: '' });
+  };
+
+  const handleFileChange = async (selectedFile) => {
+    setFile(selectedFile);
+    setStageBuilderFormat(null);
+    setSelectedCharacters([]);
+    setCharacterOptions([]);
+    setStatus({ type: null, message: '' });
+
+    if (!selectedFile) {
+      return;
+    }
+
+    try {
+      const csvContent = await selectedFile.text();
+      const detectedFormat = detectStageBuilderCSV(csvContent);
+      setStageBuilderFormat(detectedFormat);
+      if (detectedFormat) {
+        setCharacterOptions(extractStageBuilderCharacters(csvContent));
+      }
+    } catch (err) {
+      setStatus({ type: 'error', message: `Error: ${err.message}` });
+    }
   };
 
   return (
@@ -174,27 +233,44 @@ export function MarkerExport() {
                 icon={<IconUpload size={14} />}
                 accept=".csv"
                 value={file}
-                onChange={setFile}
+                onChange={handleFileChange}
                 required
                 description="Upload the script for the show you're doing. This is the script tab of the project."
               />
 
-              <TextInput
-                label="Actor Name"
-                placeholder="e.g., Rei June"
-                value={actorName}
-                onChange={(e) => setActorName(e.currentTarget.value)}
-                required
-                description="Filter markers by this actor name"
-              />
+              {file &&
+                stageBuilderFormat !== null &&
+                (stageBuilderFormat ? (
+                  <MultiSelect
+                    label="Characters"
+                    placeholder="All characters"
+                    data={characterOptions}
+                    value={selectedCharacters}
+                    onChange={setSelectedCharacters}
+                    searchable
+                    clearable
+                    description="Select characters, or leave empty for all characters"
+                  />
+                ) : (
+                  <>
+                    <TextInput
+                      label="Actor Name"
+                      placeholder="e.g., Rei June"
+                      value={actorName}
+                      onChange={(e) => setActorName(e.currentTarget.value)}
+                      required
+                      description="Filter markers by this actor name"
+                    />
 
-              <TextInput
-                label="Characters (Optional)"
-                placeholder="e.g., Character1, Character2"
-                value={characters}
-                onChange={(e) => setCharacters(e.currentTarget.value)}
-                description="Comma-separated list. Leave blank for all characters"
-              />
+                    <TextInput
+                      label="Characters (Optional)"
+                      placeholder="e.g., Character1, Character2"
+                      value={characters}
+                      onChange={(e) => setCharacters(e.currentTarget.value)}
+                      description="Comma-separated list. Leave blank for all characters"
+                    />
+                  </>
+                ))}
 
               {status.message && (
                 <Alert
@@ -222,10 +298,10 @@ export function MarkerExport() {
                 </Button>
                 <Button
                   type="submit"
-                  disabled={loading}
+                  disabled={loading || !file || stageBuilderFormat === null}
                   leftSection={loading ? <Loader size={16} /> : null}
                 >
-                  {loading ? 'Processing...' : 'Generate & Download'}
+                  {loading ? 'Downloading...' : 'Download'}
                 </Button>
               </Group>
             </Stack>
