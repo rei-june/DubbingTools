@@ -201,27 +201,13 @@ export function MarkerExport() {
               Marker CSV Generator
             </Text>
             <Text size="sm" c="dimmed">
-              This tool generates marker CSV files for each episode that your
-              character(s) appear in, along with a stats file showing marker
-              counts and cumulative progress.
-              <br />
-              <br />
-              The output includes:
-              <ul>
+              <ol>
+                <li>Download the show&apos;s CSV from the correct tab.</li>
                 <li>
-                  Individual marker CSV files for each episode (format:
-                  ##-markers.csv)
+                  Upload it, choose an actor or characters,
+                  then download and import the markers into Reaper.
                 </li>
-                <li>
-                  A stats file showing marker count, cumulative count, and
-                  percentage done per episode
-                </li>
-              </ul>
-              <p>
-                The marker files use the format: #,Name,Start and can be
-                imported into Reaper or other DAWs that support CSV marker
-                import.
-              </p>
+              </ol>
             </Text>
           </div>
 
@@ -229,13 +215,12 @@ export function MarkerExport() {
             <Stack gap="md">
               <FileInput
                 label="CSV File"
-                placeholder="Pick file"
+                placeholder="Show Name.csv"
                 icon={<IconUpload size={14} />}
                 accept=".csv"
                 value={file}
                 onChange={handleFileChange}
                 required
-                description="Upload the script for the show you're doing. This is the script tab of the project."
               />
 
               {file &&
@@ -249,7 +234,6 @@ export function MarkerExport() {
                     onChange={setSelectedCharacters}
                     searchable
                     clearable
-                    description="Select characters, or leave empty for all characters"
                   />
                 ) : (
                   <>
