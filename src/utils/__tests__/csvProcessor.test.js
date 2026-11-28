@@ -20,8 +20,29 @@ describe('Stage Builder CSV detection', () => {
     expect(detectStageBuilderCSV(csv)).toBe(false);
   });
 
+  it('uses column index 2 for Stage Builder character names', () => {
+    const csv =
+      'CUE,TIMECODE,CHARACTER,EN,SRT CHANGE,SUBTITLE (IF USED MARK SRT CHANGE),CN,,Character,Actor,Cues';
+
+    expect(detectStageBuilderCSV(csv)).toBe(true);
+
+    const rows = `CUE,TIMECODE,Character,EN
+1,"00:01:33,850 --> 00:01:36,490",Diao Juhua,My line.
+2,"00:01:36,490 --> 00:01:37,530",Cai Sufen,Another line.`;
+
+    expect(extractStageBuilderCharacters(rows)).toEqual([
+      'Diao Juhua',
+      'Cai Sufen',
+    ]);
+
+    const episodes = processStageBuilderCSV(rows, ['Cai Sufen'], '10');
+    expect(episodes.get('10').markers).toEqual([
+      'M2,Cai Sufen,1:36.490',
+    ]);
+  });
+
   it('filters Stage Builder cues by character name', () => {
-    const csv = `#,TIMECODE,CHARACTER,EN
+    const csv = `CUE,TIMECODE,CHARACTER,EN
 1,"00:01:33,850 --> 00:01:36,490",Diao Juhua,My line.
 2,"00:01:36,490 --> 00:01:37,530",Cai Sufen,Another line.
 3,"00:01:37,530 --> 00:01:38,330",Diao Juhua,My other line.`;
@@ -45,7 +66,7 @@ describe('Stage Builder CSV detection', () => {
   });
 
   it('extracts unique character names for the multi-select', () => {
-    const csv = `#,TIMECODE,CHARACTER,EN
+    const csv = `CUE,TIMECODE,CHARACTER,EN
 1,"00:01:33,850 --> 00:01:36,490",Diao Juhua,My line.
 2,"00:01:36,490 --> 00:01:37,530",Cai Sufen,Another line.
 3,"00:01:37,530 --> 00:01:38,330",Diao Juhua,My other line.`;

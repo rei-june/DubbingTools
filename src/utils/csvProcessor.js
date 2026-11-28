@@ -27,6 +27,12 @@ function unquote(s) {
   return s.trim().replace(/^"(.*)"$/, '$1');
 }
 
+function normalizeHeader(header) {
+  return unquote(header).toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+const STAGE_BUILDER_CHARACTER_INDEX = 2;
+
 function splitCSVRecords(csvContent) {
   const records = [];
   let cur = '';
@@ -59,20 +65,16 @@ export function detectStageBuilderCSV(csvContent) {
   const records = splitCSVRecords(csvContent);
   if (records.length === 0) return false;
 
-  const headers = parseCSVLine(records[0]).map((header) =>
-    unquote(header).toLowerCase().replace(/\s+/g, ' ').trim()
-  );
+  const headers = parseCSVLine(records[0]).map(normalizeHeader);
   const hasEN = headers.includes('en');
-  const hasCharacter = headers.includes('character');
   const hasTimecode = headers.some((header) => header.includes('timecode'));
-  const hasActor = headers.some((header) => header.includes('actor'));
 
-  return hasEN && hasCharacter && hasTimecode && !hasActor;
+  return hasEN && hasTimecode;
 }
 
 export function extractStageBuilderCharacters(csvContent) {
   const lines = splitCSVRecords(csvContent);
-  let characterIndex = -1;
+  let isHeader = true;
   const characters = new Map();
 
   for (const line of lines) {
@@ -80,17 +82,12 @@ export function extractStageBuilderCharacters(csvContent) {
 
     const cols = parseCSVLine(line);
 
-    if (characterIndex === -1) {
-      const headers = cols.map((header) =>
-        unquote(header).toLowerCase().replace(/\s+/g, ' ').trim()
-      );
-      characterIndex = headers.indexOf('character');
+    if (isHeader) {
+      isHeader = false;
       continue;
     }
 
-    if (characterIndex < 0) continue;
-
-    const character = unquote(cols[characterIndex] || '').trim();
+    const character = unquote(cols[STAGE_BUILDER_CHARACTER_INDEX] || '').trim();
     if (!character) continue;
 
     const key = character.toLowerCase();
@@ -120,14 +117,16 @@ export function processStageBuilderCSV(csvContent, characterFilter, episode) {
     const cols = parseCSVLine(line);
 
     if (!headerMap) {
-      const firstHeaders = cols.map((header) =>
-        unquote(header).toLowerCase().replace(/\s+/g, ' ').trim()
-      );
+      const firstHeaders = cols.map(normalizeHeader);
       if (firstHeaders.includes('en')) {
         headerMap = {};
         firstHeaders.forEach((header, index) => {
           headerMap[header] = index;
         });
+        headerMap.character = STAGE_BUILDER_CHARACTER_INDEX;
+        headerMap.timecode = firstHeaders.findIndex((header) =>
+          header.includes('timecode')
+        );
       }
       continue;
     }
