@@ -32,6 +32,7 @@ function normalizeHeader(header) {
 }
 
 const STAGE_BUILDER_CHARACTER_INDEX = 2;
+const EMPTY_CHARACTER_ROW_THRESHOLD = 0.1;
 
 function splitCSVRecords(csvContent) {
   const records = [];
@@ -97,16 +98,57 @@ export function extractStageBuilderCharacters(csvContent) {
   return Array.from(characters.values());
 }
 
+export function hasManyEmptyStageBuilderCharacterRows(csvContent) {
+  const lines = splitCSVRecords(csvContent);
+  let headerMap = null;
+  let cueCount = 0;
+  let emptyCharacterCount = 0;
+
+  for (const line of lines) {
+    if (!line.trim()) continue;
+
+    const cols = parseCSVLine(line);
+    if (!headerMap) {
+      const headers = cols.map(normalizeHeader);
+      if (headers.includes('en')) {
+        headerMap = {
+          cue: headers.indexOf('#'),
+          character: STAGE_BUILDER_CHARACTER_INDEX,
+        };
+      }
+      continue;
+    }
+
+    const cue = unquote(cols[headerMap.cue] || cols[0] || '').trim();
+    if (!/^\d+$/.test(cue)) continue;
+
+    cueCount++;
+    const character = unquote(cols[headerMap.character] || '').trim();
+    if (!character) emptyCharacterCount++;
+  }
+
+  return (
+    cueCount > 0 &&
+    emptyCharacterCount / cueCount >= EMPTY_CHARACTER_ROW_THRESHOLD
+  );
+}
+
 export function deriveEpisodeFromFilename(filename) {
   const baseName = filename.replace(/\.csv$/i, '').trim();
   const match = baseName.match(/(?:^|[-_\s])(\d+)$/);
   return match ? match[1] : baseName;
 }
 
-export function processStageBuilderCSV(csvContent, characterFilter, episode) {
+export function processStageBuilderCSV(
+  csvContent,
+  characterFilter,
+  episode,
+  fillEmptyRows = true
+) {
   const lines = splitCSVRecords(csvContent);
   const episodes = new Map();
   let headerMap = null;
+  let lastCharacter = '';
   const normalizedCharacters = characterFilter.map((character) =>
     character.toLowerCase()
   );
@@ -134,7 +176,9 @@ export function processStageBuilderCSV(csvContent, characterFilter, episode) {
     const cue = unquote(cols[headerMap['#']] || cols[0] || '').trim();
     if (!/^\d+$/.test(cue)) continue;
 
-    const character = unquote(cols[headerMap.character] || '').trim();
+    const rowCharacter = unquote(cols[headerMap.character] || '').trim();
+    if (rowCharacter) lastCharacter = rowCharacter;
+    const character = rowCharacter || (fillEmptyRows ? lastCharacter : '');
     if (
       normalizedCharacters.length > 0 &&
       !normalizedCharacters.includes(character.toLowerCase())
@@ -159,9 +203,7 @@ export function processStageBuilderCSV(csvContent, characterFilter, episode) {
     }
 
     if (!episodes.has(episode)) episodes.set(episode, { markers: [] });
-    episodes
-      .get(episode)
-      .markers.push(`M${cue},${character},${start}`);
+    episodes.get(episode).markers.push(`M${cue},${character},${start}`);
   }
 
   return episodes;

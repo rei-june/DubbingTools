@@ -6,6 +6,7 @@ import {
   MultiSelect,
   FileInput,
   Button,
+  Checkbox,
   Group,
   Stack,
   Alert,
@@ -18,6 +19,7 @@ import {
   deriveEpisodeFromFilename,
   detectStageBuilderCSV,
   extractStageBuilderCharacters,
+  hasManyEmptyStageBuilderCharacterRows,
   processCSV,
   processStageBuilderCSV,
 } from '../utils/csvProcessor';
@@ -29,6 +31,8 @@ export function MarkerExport() {
   const [characterOptions, setCharacterOptions] = useState([]);
   const [selectedCharacters, setSelectedCharacters] = useState([]);
   const [stageBuilderFormat, setStageBuilderFormat] = useState(null);
+  const [showFillEmptyRows, setShowFillEmptyRows] = useState(false);
+  const [fillEmptyRows, setFillEmptyRows] = useState(true);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState({ type: null, message: '' });
 
@@ -71,7 +75,8 @@ export function MarkerExport() {
         ? processStageBuilderCSV(
             csvContent,
             characterFilter,
-            deriveEpisodeFromFilename(file.name)
+            deriveEpisodeFromFilename(file.name),
+            fillEmptyRows
           )
         : processCSV(csvContent, actorName, characterFilter);
 
@@ -131,7 +136,7 @@ export function MarkerExport() {
 
       // Generate zip filename from CSV name and actor filter
       const filterName = detectedFormat
-        ? (selectedCharacters.join('_') || 'all_characters')
+        ? selectedCharacters.join('_') || 'all_characters'
         : actorName;
       const zipFileName = `${baseName}_${filterName.replace(/\s+/g, '_')}_markers.zip`;
       a.download = zipFileName;
@@ -151,6 +156,8 @@ export function MarkerExport() {
       setSelectedCharacters([]);
       setCharacterOptions([]);
       setStageBuilderFormat(null);
+      setShowFillEmptyRows(false);
+      setFillEmptyRows(true);
     } catch (err) {
       console.error(err);
       setStatus({ type: 'error', message: `Error: ${err.message}` });
@@ -166,6 +173,8 @@ export function MarkerExport() {
     setSelectedCharacters([]);
     setCharacterOptions([]);
     setStageBuilderFormat(null);
+    setShowFillEmptyRows(false);
+    setFillEmptyRows(true);
     setStatus({ type: null, message: '' });
   };
 
@@ -174,6 +183,8 @@ export function MarkerExport() {
     setStageBuilderFormat(null);
     setSelectedCharacters([]);
     setCharacterOptions([]);
+    setShowFillEmptyRows(false);
+    setFillEmptyRows(true);
     setStatus({ type: null, message: '' });
 
     if (!selectedFile) {
@@ -186,6 +197,7 @@ export function MarkerExport() {
       setStageBuilderFormat(detectedFormat);
       if (detectedFormat) {
         setCharacterOptions(extractStageBuilderCharacters(csvContent));
+        setShowFillEmptyRows(hasManyEmptyStageBuilderCharacterRows(csvContent));
       }
     } catch (err) {
       setStatus({ type: 'error', message: `Error: ${err.message}` });
@@ -204,8 +216,8 @@ export function MarkerExport() {
               <ol>
                 <li>Download the show&apos;s CSV from the correct tab.</li>
                 <li>
-                  Upload it, choose an actor or characters,
-                  then download and import the markers into Reaper.
+                  Upload it, choose an actor or characters, then download and
+                  import the markers into Reaper.
                 </li>
               </ol>
             </Text>
@@ -255,6 +267,17 @@ export function MarkerExport() {
                     />
                   </>
                 ))}
+
+              {stageBuilderFormat && showFillEmptyRows && (
+                <Checkbox
+                  label="Include blank character rows"
+                  description="Sometimes our character column hasn't been filled in completely."
+                  checked={fillEmptyRows}
+                  onChange={(event) =>
+                    setFillEmptyRows(event.currentTarget.checked)
+                  }
+                />
+              )}
 
               {status.message && (
                 <Alert
